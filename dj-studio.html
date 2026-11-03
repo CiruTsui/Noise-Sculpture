@@ -1,0 +1,965 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Listening to the Tongue</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap');
+    body {
+        font-family: 'Inter', sans-serif;
+        background-color: #0a0a0a;
+        color: #e5e5e5;
+        overflow: hidden;
+    }
+    .glass-panel {
+        background-color: rgba(0, 0, 0, 0.9);
+        backdrop-filter: blur(6px);
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        box-shadow: none;
+    }
+    #visualizer { position: fixed; top: 0; left: 0; z-index: 0; display: block; }
+
+    @keyframes pulse-white {
+        0%, 100% { background-color: #ffffff; box-shadow: 0 0 4px #fff; }
+        50% { background-color: #999999; box-shadow: 0 0 12px #fff; }
+    }
+    .dot-on { background-color: #fff; animation: pulse-white 2s infinite ease-in-out; }
+    .dot-off { background-color: #3a3a3a; }
+
+    .pad {
+        --accent: #ffffff;
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        border-radius: 0.4rem;
+        border: 1px solid rgba(255,255,255,0.18);
+        background: #0d0d0d;
+        padding: 0.35rem;
+        touch-action: none;
+        transition: box-shadow 0.15s ease, border-color 0.15s ease, transform 0.05s ease, filter 0.1s ease;
+    }
+    .pad.empty { aspect-ratio: 1 / 1; border-style: dashed; border-color: rgba(255,255,255,0.25); align-items: center; justify-content: center; cursor: pointer; opacity: 0.5; }
+    .pad.empty:hover { opacity: 1; }
+    .pad.loaded { cursor: pointer; }
+    .pad.loaded:hover { border-color: rgba(255,255,255,0.55); }
+    .pad.playing {
+        border-color: var(--accent);
+        box-shadow: 0 0 16px rgba(255,255,255,0.5), inset 0 0 10px rgba(255,255,255,0.12);
+        filter: brightness(1.15);
+    }
+    .pad-thumb:active { transform: scale(0.98); }
+    .pad-thumb { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 0.3rem; background: #111; flex: none; filter: grayscale(1) contrast(1.05); }
+    .key-badge {
+        position: absolute; top: 4px; left: 4px;
+        font-size: 10px; font-weight: 800; letter-spacing: 0.05em;
+        background: rgba(0,0,0,0.7); color: #fff;
+        border: 1px solid rgba(255,255,255,0.5); border-radius: 3px;
+        width: 18px; height: 18px; display: flex; align-items: center; justify-content: center;
+    }
+    .eject-btn {
+        position: absolute; top: 4px; right: 4px; z-index: 5;
+        font-size: 10px; width: 18px; height: 18px; border-radius: 3px;
+        background: rgba(0,0,0,0.7); color: #fff; border: 1px solid rgba(255,255,255,0.4);
+        display: flex; align-items: center; justify-content: center;
+    }
+    .eject-btn:hover { background: #fff; color: #000; }
+    .mini-toggle {
+        font-size: 10px; padding: 1px 5px; border-radius: 3px; border: 1px solid rgba(255,255,255,0.25);
+        background: transparent; color: #ccc;
+    }
+    .mini-toggle.active { background: #fff; color: #000; border-color: #fff; font-weight: 700; }
+    input[type=range] { accent-color: #ffffff; height: 3px; }
+    .mini-range { width: 100%; }
+
+    .pad-controls { display: flex; align-items: stretch; gap: 5px; height: 44px; margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.1); flex: none; }
+    .pad-btn-col { display: flex; flex-direction: column; gap: 3px; flex: 0 0 36px; min-width: 0; }
+    .pad-btn {
+        flex: 1; display: flex; align-items: center; justify-content: center;
+        font-size: 8px; font-weight: 700; letter-spacing: 0.06em; line-height: 1; border-radius: 3px;
+        border: 1px solid rgba(255,255,255,0.3);
+        background: linear-gradient(180deg, #262626, #0c0c0c);
+        box-shadow: inset 0 1px 0 rgba(255,255,255,0.1), 0 1px 1px rgba(0,0,0,0.6);
+        color: #bbb;
+    }
+    .pad-btn.active {
+        background: linear-gradient(180deg, #fff, #d8d8d8);
+        color: #000; border-color: #fff;
+        box-shadow: inset 0 1px 3px rgba(0,0,0,0.5);
+    }
+    .pad-btn:active { transform: translateY(1px); }
+    .fader-col { display: flex; flex-direction: column; justify-content: center; gap: 6px; flex: 1; min-width: 0; }
+    .fader-row {
+        display: flex; align-items: center; gap: 5px; height: 16px;
+        border: 1px solid rgba(255,255,255,0.2); border-radius: 3px; background: #0c0c0c;
+        padding: 0 6px;
+    }
+    .fader-row .flabel { font-size: 8px; font-weight: 700; letter-spacing: 0.04em; color: #888; flex: none; }
+    .hfader { flex: 1; min-width: 0; height: 3px; }
+    .deck-drop-active { outline: 2px dashed #fff; outline-offset: 4px; }
+    #record-btn.recording { background: #ffffff !important; color: #000 !important; }
+
+    .turntable-col { --accent: #ffffff; }
+    .jogwheel-wrap { position: relative; width: min(34vw, 380px); aspect-ratio: 1/1; }
+    .jogwheel-disc {
+        position: absolute; inset: 0; border-radius: 50%;
+        background:
+            repeating-radial-gradient(circle at center, #1a1a1a 0px, #1a1a1a 3px, #232323 4px, #232323 6px),
+            radial-gradient(circle at 35% 30%, #2c2c2c, #050505 70%);
+        box-shadow: 0 0 0 6px rgba(255,255,255,0.06), 0 14px 34px rgba(0,0,0,0.8), inset 0 0 44px rgba(0,0,0,0.9);
+        cursor: grab;
+        touch-action: none;
+        will-change: transform;
+    }
+    .jogwheel-disc.scratching { cursor: grabbing; }
+    .jogwheel-marker {
+        position: absolute; top: 6px; left: 50%; width: 4px; height: 18px; margin-left: -2px;
+        background: #fff; border-radius: 2px; box-shadow: 0 0 6px #fff;
+    }
+    .jogwheel-label {
+        position: absolute; top: 50%; left: 50%; width: 42%; height: 42%;
+        transform: translate(-50%, -50%); border-radius: 50%; overflow: hidden;
+        border: 2px solid #fff; box-shadow: 0 0 12px rgba(255,255,255,0.5);
+        background: #000; display: flex; align-items: center; justify-content: center;
+        text-align: center; font-size: 10px; font-weight: 700; padding: 4px; color: #ccc;
+        pointer-events: none; z-index: 3;
+    }
+    .jogwheel-label canvas {
+        position: absolute; inset: 0; width: 100%; height: 100%;
+        filter: grayscale(1) contrast(1.05);
+    }
+    .jog-play-btn {
+        width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+        background: transparent; border: 1px solid rgba(255,255,255,0.4); color: #fff; font-size: 14px;
+    }
+    .jog-play-btn:hover { background: #fff; color: #000; }
+    #pitch-toast {
+        position: fixed; bottom: 70px; left: 50%; z-index: 50;
+        transform: translateX(-50%) translateY(8px);
+        background: rgba(0,0,0,0.92); border: 1px solid rgba(255,255,255,0.35); color: #fff;
+        padding: 6px 16px; border-radius: 999px; font-size: 12px; font-weight: 700; letter-spacing: 0.08em;
+        opacity: 0; transition: opacity 0.15s ease, transform 0.15s ease; pointer-events: none;
+    }
+    #pitch-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.2); border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<canvas id="visualizer"></canvas>
+
+<div class="fixed inset-0 p-3 pointer-events-none z-10 flex flex-col">
+
+    <!-- TOP BAR -->
+    <div class="flex flex-wrap items-center gap-3 mb-3 pointer-events-auto">
+        <div class="glass-panel rounded-xl px-5 py-2">
+            <h1 class="text-lg font-light tracking-[0.2em] uppercase text-white">
+                Listening to the Tongue
+            </h1>
+        </div>
+        <a href="index.html" class="glass-panel rounded-xl px-3 py-2 text-xs font-semibold text-gray-400 hover:text-white">
+            ← Home
+        </a>
+
+        <button id="engine-btn" class="glass-panel rounded-xl px-4 py-2 text-sm font-bold text-white hover:bg-white/10">
+            <span id="engine-dot" class="inline-block w-2 h-2 rounded-full mr-1 dot-off"></span>
+            Start Audio Engine
+        </button>
+
+        <div class="glass-panel rounded-xl px-4 py-2 flex items-center gap-2 text-xs">
+            <span class="font-semibold text-gray-300">Master</span>
+            <input id="master-volume" type="range" min="0" max="1" step="0.01" value="0.9" class="mini-range w-24">
+        </div>
+
+        <div class="glass-panel rounded-xl px-4 py-2 flex items-center gap-2 text-xs">
+            <span class="font-semibold text-gray-300">Filter</span>
+            <span class="text-gray-500">LP</span>
+            <input id="filter-slider" type="range" min="-100" max="100" step="1" value="0" class="mini-range w-24">
+            <span class="text-gray-500">HP</span>
+        </div>
+
+        <div class="glass-panel rounded-xl px-4 py-2 flex items-center gap-2">
+            <button id="record-btn" class="px-3 py-1 rounded-lg text-xs font-bold border border-white/30 text-white hover:bg-white/10">● Record Mix</button>
+            <span id="record-timer" class="text-xs font-mono text-gray-400">00:00</span>
+            <a id="download-link" class="hidden px-3 py-1 rounded-lg text-xs font-bold bg-white text-black" download>Download</a>
+        </div>
+    </div>
+
+    <!-- MAIN: DECK A | CROSSFADER | DECK B -->
+    <div class="flex-1 flex gap-3 min-h-0 pointer-events-auto">
+
+        <div id="deckA" class="deck-panel flex-1 glass-panel rounded-xl p-3 flex flex-col min-h-0">
+            <div class="flex items-center justify-between mb-2">
+                <h2 class="font-semibold tracking-widest text-sm text-white">DECK A</h2>
+                <div class="flex items-center gap-2 text-xs text-gray-300">
+                    <span>Vol</span>
+                    <input data-deck="A" class="deck-volume mini-range w-16" type="range" min="0" max="1" step="0.01" value="0.9">
+                    <button data-deck="A" class="load-btn mini-toggle">+ Load Clips</button>
+                    <input data-deck="A" type="file" accept="audio/*,video/*" multiple class="deck-file-input hidden">
+                </div>
+            </div>
+            <div class="pad-grid grid grid-cols-2 gap-3 overflow-y-auto" id="padsA"></div>
+        </div>
+
+        <div class="turntable-col glass-panel rounded-xl p-3 flex flex-col items-center justify-center gap-3 w-auto">
+            <div id="jogwheel-name" class="text-[10px] font-semibold text-gray-400 text-center max-w-[140px] truncate">No track loaded</div>
+
+            <div class="jogwheel-wrap">
+                <div id="jogwheel-disc" class="jogwheel-disc">
+                    <div class="jogwheel-marker"></div>
+                </div>
+                <div id="jogwheel-label" class="jogwheel-label">
+                    <canvas id="jogwheel-canvas" class="hidden" width="200" height="200" style="width:100%;height:100%;"></canvas>
+                    <span id="jogwheel-icon">🎧</span>
+                </div>
+            </div>
+
+            <button id="jog-play-btn" class="jog-play-btn" title="Play/pause focused pad">⏵</button>
+
+            <div class="flex items-center gap-2 w-full">
+                <span class="text-[10px] font-bold text-gray-400">A</span>
+                <input id="crossfader" type="range" min="0" max="100" value="50" class="mini-range flex-1">
+                <span class="text-[10px] font-bold text-gray-400">B</span>
+            </div>
+        </div>
+
+        <div id="deckB" class="deck-panel flex-1 glass-panel rounded-xl p-3 flex flex-col min-h-0">
+            <div class="flex items-center justify-between mb-2">
+                <h2 class="font-semibold tracking-widest text-sm text-white">DECK B</h2>
+                <div class="flex items-center gap-2 text-xs text-gray-300">
+                    <span>Vol</span>
+                    <input data-deck="B" class="deck-volume mini-range w-16" type="range" min="0" max="1" step="0.01" value="0.9">
+                    <button data-deck="B" class="load-btn mini-toggle">+ Load Clips</button>
+                    <input data-deck="B" type="file" accept="audio/*,video/*" multiple class="deck-file-input hidden">
+                </div>
+            </div>
+            <div class="pad-grid grid grid-cols-2 gap-3 overflow-y-auto" id="padsB"></div>
+        </div>
+    </div>
+
+    <!-- BOTTOM HINTS -->
+    <div class="glass-panel rounded-xl px-4 py-2 mt-3 text-[11px] text-gray-400 flex flex-wrap gap-x-6 gap-y-1 pointer-events-auto">
+        <span><b class="text-white">Deck A keys:</b> Q W / A S</span>
+        <span><b class="text-white">Deck B keys:</b> U I / J K</span>
+        <span>Click a pad or drop a file on it to load. Drop files on a deck to fill empty pads.</span>
+        <span>Click <b>LOOP</b>/<b>HOLD</b>, or hover a pad and press <b>L</b>/<b>H</b> to toggle them · drag faders for volume/speed.</span>
+        <span>Triggering a pad loads it onto the center jog wheel — grab & drag it (mouse/trackpad/touch) to scratch.</span>
+        <span>Hover a pad and press <b>1–8</b> to retune it: Do Re Mi Fa Sol La Ti Do.</span>
+        <span>Everything runs locally in your browser — your files are never uploaded anywhere.</span>
+    </div>
+</div>
+
+<div id="pitch-toast"></div>
+
+<script>
+(() => {
+    'use strict';
+
+    // ---------- AUDIO GRAPH ----------
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const masterGain = audioCtx.createGain();
+    masterGain.gain.value = 0.9;
+    const filterLP = audioCtx.createBiquadFilter();
+    filterLP.type = 'lowpass';
+    filterLP.frequency.value = 20000;
+    const filterHP = audioCtx.createBiquadFilter();
+    filterHP.type = 'highpass';
+    filterHP.frequency.value = 20;
+    const analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 256;
+    const streamDest = audioCtx.createMediaStreamDestination();
+
+    masterGain.connect(filterLP);
+    filterLP.connect(filterHP);
+    filterHP.connect(analyser);
+    analyser.connect(audioCtx.destination);
+    analyser.connect(streamDest);
+
+    const deckGainA = audioCtx.createGain();
+    const deckGainB = audioCtx.createGain();
+    const crossA = audioCtx.createGain();
+    const crossB = audioCtx.createGain();
+    deckGainA.connect(crossA); crossA.connect(masterGain);
+    deckGainB.connect(crossB); crossB.connect(masterGain);
+
+    function applyCrossfade(pct) { // 0..100, 50 = center
+        const x = pct / 100;
+        crossA.gain.value = Math.cos(x * 0.5 * Math.PI);
+        crossB.gain.value = Math.sin(x * 0.5 * Math.PI);
+    }
+    applyCrossfade(50);
+
+    // ---------- SCRATCH NOISE TEXTURE ----------
+    // HTMLMediaElement playback can't run in reverse, so the audible "scratch" is a
+    // blend of: direct seeking on the real track (already choppy/percussive on its own)
+    // plus a short filtered noise burst per pointer-move, whose pitch/level tracks the
+    // drag speed and direction — the same trick vinyl-emulation toys use to fake the
+    // needle-on-record texture.
+    function createNoiseBuffer(duration) {
+        const length = Math.floor(audioCtx.sampleRate * duration);
+        const buffer = audioCtx.createBuffer(1, length, audioCtx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < length; i++) data[i] = Math.random() * 2 - 1;
+        return buffer;
+    }
+    const scratchNoiseBuffer = createNoiseBuffer(0.4);
+
+    function playScratchBurst(destGain, intensity, direction) {
+        const clamped = Math.min(intensity, 1);
+        const src = audioCtx.createBufferSource();
+        src.buffer = scratchNoiseBuffer;
+        src.loop = true;
+        src.playbackRate.value = (0.7 + clamped * 2.2) * (direction < 0 ? 0.85 : 1);
+
+        const bp = audioCtx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = 450 + clamped * 3800;
+        bp.Q.value = 5;
+
+        const g = audioCtx.createGain();
+        const peak = Math.min(0.3 + clamped * 0.65, 0.9);
+        const now = audioCtx.currentTime;
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.exponentialRampToValueAtTime(peak, now + 0.006);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.05 + clamped * 0.06);
+
+        src.connect(bp); bp.connect(g); g.connect(destGain);
+        src.start(now);
+        src.stop(now + 0.15);
+        src.onended = () => { src.disconnect(); bp.disconnect(); g.disconnect(); };
+    }
+
+    // ---------- PAD / DECK MODEL ----------
+    const KEYS_A = ['q', 'w', 'a', 's'];
+    const KEYS_B = ['u', 'i', 'j', 'k'];
+
+    function makePad(deckId, index, key) {
+        const gainNode = audioCtx.createGain();
+        gainNode.gain.value = 0.85;
+        gainNode.connect(deckId === 'A' ? deckGainA : deckGainB);
+        return {
+            deckId, index, key, gainNode,
+            el: null, sourceNode: null, objectUrl: null,
+            name: null, type: null,
+            loop: true, holdMode: false, playing: false, speed: 1,
+        };
+    }
+
+    const decks = {
+        A: { pads: KEYS_A.map((k, i) => makePad('A', i, k)) },
+        B: { pads: KEYS_B.map((k, i) => makePad('B', i, k)) },
+    };
+    const allPads = () => [...decks.A.pads, ...decks.B.pads];
+    const padByKey = (k) => allPads().find(p => p.key === k);
+
+    // ---------- JOG WHEEL / SCRATCH STATE ----------
+    let focusedPad = null;
+    let jogRotation = 0;
+    let scratching = false;
+    let lastJogAngle = 0;
+    let preScratchGain = 1;
+
+    // ---------- PITCH-BY-KEY STATE ----------
+    let hoveredPad = null;
+    const SCALE_SEMITONES = [0, 2, 4, 5, 7, 9, 11, 12];
+    const SCALE_NAMES = ['Do', 'Re', 'Mi', 'Fa', 'Sol', 'La', 'Ti', 'Do↑'];
+
+    // ---------- LOADING FILES ----------
+    function loadFileIntoPad(pad, file) {
+        if (!file) return;
+        if (pad.el) { try { pad.el.pause(); } catch(e){} pad.el.src = ''; pad.el.remove(); }
+        if (pad.objectUrl) URL.revokeObjectURL(pad.objectUrl);
+
+        const isVideo = file.type.startsWith('video');
+        const url = URL.createObjectURL(file);
+        const el = document.createElement(isVideo ? 'video' : 'audio');
+        el.src = url;
+        el.loop = pad.loop;
+        el.preload = 'auto';
+        el.playsInline = true;
+        // browsers default to time-stretching (pitch-corrected) playbackRate; we want
+        // classic tape/vinyl-style speed changes so the note-pitch keys actually change pitch
+        el.preservesPitch = false;
+        el.mozPreservesPitch = false;
+        el.webkitPreservesPitch = false;
+        if (isVideo) { el.className = 'pad-thumb'; }
+
+        const sourceNode = audioCtx.createMediaElementSource(el);
+        sourceNode.connect(pad.gainNode);
+
+        pad.el = el;
+        pad.sourceNode = sourceNode;
+        pad.objectUrl = url;
+        pad.type = isVideo ? 'video' : 'audio';
+        pad.name = file.name;
+        pad.playing = false;
+        pad.speed = 1;
+
+        el.addEventListener('ended', () => {
+            if (!pad.loop) { pad.playing = false; renderPad(pad); }
+        });
+
+        renderPad(pad);
+    }
+
+    function clearPad(pad) {
+        if (pad.el) { try { pad.el.pause(); } catch(e){} pad.el.remove(); }
+        if (pad.objectUrl) URL.revokeObjectURL(pad.objectUrl);
+        pad.el = null; pad.sourceNode = null; pad.objectUrl = null;
+        pad.name = null; pad.type = null; pad.playing = false;
+        if (focusedPad === pad) { focusedPad = null; updateJogwheelUI(); }
+        renderPad(pad);
+    }
+
+    function assignFilesToDeck(deckId, files) {
+        const deck = decks[deckId];
+        const list = Array.from(files);
+        let fi = 0;
+        for (const pad of deck.pads) {
+            if (!pad.el && fi < list.length) { loadFileIntoPad(pad, list[fi]); fi++; }
+        }
+        // if all pads full but more files remain, overwrite from the start
+        while (fi < list.length) {
+            const pad = deck.pads[fi % deck.pads.length];
+            loadFileIntoPad(pad, list[fi]);
+            fi++;
+        }
+    }
+
+    // ---------- TRIGGERING ----------
+    function ensureEngineStarted() {
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        setEngineUI(true);
+    }
+
+    function startPad(pad) {
+        if (!pad.el) return;
+        ensureEngineStarted();
+        pad.el.loop = pad.loop;
+        pad.el.playbackRate = pad.speed;
+        pad.el.currentTime = 0;
+        pad.el.play().catch(() => {});
+        pad.playing = true;
+        focusedPad = pad;
+        updateJogwheelUI();
+        renderPad(pad);
+    }
+
+    function stopPad(pad) {
+        if (!pad.el) return;
+        pad.el.pause();
+        pad.playing = false;
+        if (focusedPad === pad) updateJogwheelUI();
+        renderPad(pad);
+    }
+
+    function togglePad(pad) {
+        if (!pad.el) return;
+        pad.playing ? stopPad(pad) : startPad(pad);
+    }
+
+    // ---------- RENDERING ----------
+    function fmtName(n) { return n && n.length > 16 ? n.slice(0, 14) + '…' : (n || ''); }
+
+    function renderPad(pad) {
+        const container = document.getElementById(`pad-${pad.deckId}-${pad.index}`);
+        if (!container) return;
+        container.innerHTML = '';
+        container.classList.toggle('empty', !pad.el);
+        container.classList.toggle('loaded', !!pad.el);
+        container.classList.toggle('playing', !!pad.playing);
+
+        if (pad.fileInput) container.appendChild(pad.fileInput);
+
+        const keyBadge = document.createElement('div');
+        keyBadge.className = 'key-badge';
+        keyBadge.textContent = pad.key.toUpperCase();
+        container.appendChild(keyBadge);
+
+        if (!pad.el) {
+            const hint = document.createElement('div');
+            hint.className = 'text-[10px] text-center text-gray-500 px-2';
+            hint.textContent = 'Click or drop audio/video';
+            container.appendChild(hint);
+            return;
+        }
+
+        const eject = document.createElement('div');
+        eject.className = 'eject-btn';
+        eject.textContent = '✕';
+        eject.onclick = (e) => { e.stopPropagation(); clearPad(pad); };
+        container.appendChild(eject);
+
+        if (pad.type === 'video') {
+            pad.el.title = fmtName(pad.name);
+            container.appendChild(pad.el);
+        } else {
+            const icon = document.createElement('div');
+            icon.className = 'pad-thumb flex items-center justify-center text-2xl';
+            icon.textContent = '🎵';
+            icon.title = fmtName(pad.name);
+            container.appendChild(icon);
+        }
+
+        const controls = document.createElement('div');
+        controls.className = 'pad-controls';
+
+        const btnCol = document.createElement('div');
+        btnCol.className = 'pad-btn-col';
+
+        const loopBtn = document.createElement('button');
+        loopBtn.className = 'pad-btn' + (pad.loop ? ' active' : '');
+        loopBtn.title = 'Loop';
+        loopBtn.textContent = 'LOOP';
+        loopBtn.onclick = (e) => { e.stopPropagation(); pad.loop = !pad.loop; if (pad.el) pad.el.loop = pad.loop; renderPad(pad); };
+        btnCol.appendChild(loopBtn);
+
+        const holdBtn = document.createElement('button');
+        holdBtn.className = 'pad-btn' + (pad.holdMode ? ' active' : '');
+        holdBtn.title = 'Hold to play';
+        holdBtn.textContent = 'HOLD';
+        holdBtn.onclick = (e) => { e.stopPropagation(); pad.holdMode = !pad.holdMode; renderPad(pad); };
+        btnCol.appendChild(holdBtn);
+
+        controls.appendChild(btnCol);
+
+        const faderCol = document.createElement('div');
+        faderCol.className = 'fader-col';
+
+        const volWrap = document.createElement('div');
+        volWrap.className = 'fader-row';
+        const volLabel = document.createElement('span');
+        volLabel.className = 'flabel'; volLabel.textContent = 'V';
+        const volSlider = document.createElement('input');
+        volSlider.type = 'range'; volSlider.min = 0; volSlider.max = 1; volSlider.step = 0.01;
+        volSlider.value = pad.gainNode.gain.value;
+        volSlider.className = 'hfader'; volSlider.title = 'Volume';
+        volSlider.oninput = (e) => { e.stopPropagation(); pad.gainNode.gain.value = parseFloat(volSlider.value); };
+        volSlider.onclick = (e) => e.stopPropagation();
+        volWrap.appendChild(volLabel);
+        volWrap.appendChild(volSlider);
+
+        const speedWrap = document.createElement('div');
+        speedWrap.className = 'fader-row';
+        const speedLabel = document.createElement('span');
+        speedLabel.className = 'flabel'; speedLabel.textContent = 'P';
+        const speedSlider = document.createElement('input');
+        speedSlider.type = 'range'; speedSlider.min = 0.5; speedSlider.max = 2; speedSlider.step = 0.01;
+        speedSlider.value = pad.speed;
+        speedSlider.className = 'hfader'; speedSlider.title = 'Speed / Pitch';
+        speedSlider.oninput = (e) => { e.stopPropagation(); pad.speed = parseFloat(speedSlider.value); if (pad.el) pad.el.playbackRate = pad.speed; };
+        speedSlider.onclick = (e) => e.stopPropagation();
+        speedWrap.appendChild(speedLabel);
+        speedWrap.appendChild(speedSlider);
+
+        faderCol.appendChild(volWrap);
+        faderCol.appendChild(speedWrap);
+        controls.appendChild(faderCol);
+
+        container.appendChild(controls);
+    }
+
+    function buildPadDOM(pad) {
+        const div = document.createElement('div');
+        div.className = 'pad empty';
+        div.id = `pad-${pad.deckId}-${pad.index}`;
+
+        const fileInput = document.createElement('input');
+        fileInput.type = 'file';
+        fileInput.accept = 'audio/*,video/*';
+        fileInput.className = 'hidden';
+        fileInput.onchange = () => { if (fileInput.files[0]) loadFileIntoPad(pad, fileInput.files[0]); fileInput.value = ''; };
+        pad.fileInput = fileInput;
+        div.appendChild(fileInput);
+
+        div.addEventListener('click', (e) => {
+            if (!pad.el) { fileInput.click(); return; }
+            if (!pad.holdMode) togglePad(pad);
+        });
+        div.addEventListener('pointerdown', (e) => {
+            if (pad.el && pad.holdMode) { e.preventDefault(); startPad(pad); }
+        });
+        const release = () => { if (pad.el && pad.holdMode && pad.playing) stopPad(pad); };
+        div.addEventListener('pointerup', release);
+        div.addEventListener('pointerleave', release);
+
+        div.addEventListener('pointerenter', () => { hoveredPad = pad; });
+        div.addEventListener('pointerleave', () => { if (hoveredPad === pad) hoveredPad = null; });
+
+        div.addEventListener('dragover', (e) => { e.preventDefault(); div.classList.add('deck-drop-active'); });
+        div.addEventListener('dragleave', () => div.classList.remove('deck-drop-active'));
+        div.addEventListener('drop', (e) => {
+            e.preventDefault(); e.stopPropagation();
+            div.classList.remove('deck-drop-active');
+            const f = e.dataTransfer.files[0];
+            if (f) loadFileIntoPad(pad, f);
+        });
+
+        return div;
+    }
+
+    function buildDeckDOM(deckId) {
+        const grid = document.getElementById(`pads${deckId}`);
+        decks[deckId].pads.forEach(pad => {
+            grid.appendChild(buildPadDOM(pad));
+            renderPad(pad);
+        });
+    }
+    buildDeckDOM('A');
+    buildDeckDOM('B');
+
+    // Deck-level drag & drop / load button
+    ['A', 'B'].forEach(deckId => {
+        const panel = document.getElementById(`deck${deckId}`);
+        panel.addEventListener('dragover', (e) => { e.preventDefault(); panel.classList.add('deck-drop-active'); });
+        panel.addEventListener('dragleave', () => panel.classList.remove('deck-drop-active'));
+        panel.addEventListener('drop', (e) => {
+            e.preventDefault();
+            panel.classList.remove('deck-drop-active');
+            if (e.dataTransfer.files.length) assignFilesToDeck(deckId, e.dataTransfer.files);
+        });
+    });
+    document.querySelectorAll('.load-btn').forEach(btn => {
+        btn.onclick = () => document.querySelector(`.deck-file-input[data-deck="${btn.dataset.deck}"]`).click();
+    });
+    document.querySelectorAll('.deck-file-input').forEach(input => {
+        input.onchange = () => { if (input.files.length) assignFilesToDeck(input.dataset.deck, input.files); input.value = ''; };
+    });
+    document.querySelectorAll('.deck-volume').forEach(input => {
+        input.oninput = () => {
+            const g = input.dataset.deck === 'A' ? deckGainA : deckGainB;
+            g.gain.value = parseFloat(input.value);
+        };
+        (input.dataset.deck === 'A' ? deckGainA : deckGainB).gain.value = parseFloat(input.value);
+    });
+
+    // ---------- PITCH BY KEY (hover a pad, press 1-8 for Do Re Mi Fa Sol La Ti Do) ----------
+    const pitchToast = document.getElementById('pitch-toast');
+    let pitchToastTimer = null;
+    function showPitchToast(pad, noteName) {
+        pitchToast.textContent = `${pad.key.toUpperCase()} → ${noteName}`;
+        pitchToast.classList.add('show');
+        clearTimeout(pitchToastTimer);
+        pitchToastTimer = setTimeout(() => pitchToast.classList.remove('show'), 900);
+    }
+    function setPadPitch(pad, degreeIndex) {
+        const rate = Math.pow(2, SCALE_SEMITONES[degreeIndex] / 12);
+        pad.speed = rate;
+        if (pad.el) pad.el.playbackRate = rate;
+        renderPad(pad);
+        showPitchToast(pad, SCALE_NAMES[degreeIndex]);
+    }
+
+    function toggleLoopKey(pad) {
+        pad.loop = !pad.loop;
+        if (pad.el) pad.el.loop = pad.loop;
+        renderPad(pad);
+        showPitchToast(pad, pad.loop ? 'LOOP ON' : 'LOOP OFF');
+    }
+    function toggleHoldKey(pad) {
+        pad.holdMode = !pad.holdMode;
+        renderPad(pad);
+        showPitchToast(pad, pad.holdMode ? 'HOLD ON' : 'HOLD OFF');
+    }
+
+    // ---------- KEYBOARD ----------
+    window.addEventListener('keydown', (e) => {
+        if (e.repeat) return;
+        const tag = document.activeElement.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+        if (e.key >= '1' && e.key <= '8') {
+            if (!hoveredPad || !hoveredPad.el) return;
+            e.preventDefault();
+            setPadPitch(hoveredPad, parseInt(e.key, 10) - 1);
+            return;
+        }
+
+        const lower = e.key.toLowerCase();
+        if (lower === 'l' || lower === 'h') {
+            if (!hoveredPad || !hoveredPad.el) return;
+            e.preventDefault();
+            if (lower === 'l') toggleLoopKey(hoveredPad); else toggleHoldKey(hoveredPad);
+            return;
+        }
+
+        const pad = padByKey(lower);
+        if (!pad || !pad.el) return;
+        e.preventDefault();
+        if (pad.holdMode) startPad(pad); else togglePad(pad);
+    });
+    window.addEventListener('keyup', (e) => {
+        const pad = padByKey(e.key.toLowerCase());
+        if (!pad || !pad.el || !pad.holdMode) return;
+        stopPad(pad);
+    });
+
+    // ---------- ENGINE / MASTER CONTROLS ----------
+    const engineBtn = document.getElementById('engine-btn');
+    const engineDot = document.getElementById('engine-dot');
+    function setEngineUI(running) {
+        engineDot.className = `inline-block w-2 h-2 rounded-full mr-1 ${running ? 'dot-on' : 'dot-off'}`;
+        engineBtn.lastChild.textContent = running ? ' Audio Engine Running' : ' Start Audio Engine';
+    }
+    engineBtn.onclick = () => {
+        audioCtx.resume().then(() => setEngineUI(true));
+    };
+    audioCtx.onstatechange = () => setEngineUI(audioCtx.state === 'running');
+
+    document.getElementById('master-volume').oninput = (e) => {
+        masterGain.gain.value = parseFloat(e.target.value);
+    };
+
+    document.getElementById('filter-slider').oninput = (e) => {
+        const v = parseFloat(e.target.value); // -100..100
+        if (v <= 0) {
+            filterLP.frequency.value = mapRange(v, -100, 0, 200, 20000);
+            filterHP.frequency.value = 20;
+        } else {
+            filterLP.frequency.value = 20000;
+            filterHP.frequency.value = mapRange(v, 0, 100, 20, 4000);
+        }
+    };
+    function mapRange(v, inMin, inMax, outMin, outMax) {
+        return outMin + (outMax - outMin) * ((v - inMin) / (inMax - inMin));
+    }
+
+    document.getElementById('crossfader').oninput = (e) => applyCrossfade(parseFloat(e.target.value));
+
+    // ---------- JOG WHEEL / SCRATCH ----------
+    const turntableCol = document.querySelector('.turntable-col');
+    const jogDisc = document.getElementById('jogwheel-disc');
+    const jogNameEl = document.getElementById('jogwheel-name');
+    const jogCanvas = document.getElementById('jogwheel-canvas');
+    const jogIcon = document.getElementById('jogwheel-icon');
+    const jogPlayBtn = document.getElementById('jog-play-btn');
+    const jogCtx = jogCanvas.getContext('2d');
+
+    // Canvas vs icon visibility is decided per-frame in draw() (any video currently
+    // playing, not just the focused pad) — this only sets the name/color/play-button,
+    // which stay tied to whichever pad is focused.
+    function updateJogwheelUI() {
+        if (!focusedPad || !focusedPad.el) {
+            jogNameEl.textContent = 'No track loaded';
+            jogIcon.textContent = '🎧';
+            turntableCol.style.setProperty('--accent', '#a78bfa');
+            jogPlayBtn.textContent = '⏵';
+            return;
+        }
+        jogNameEl.textContent = fmtName(focusedPad.name);
+        turntableCol.style.setProperty('--accent', focusedPad.deckId === 'A' ? '#60a5fa' : '#f093fb');
+        jogIcon.textContent = focusedPad.type === 'video' ? '🎬' : '🎵';
+        jogPlayBtn.textContent = focusedPad.playing ? '⏸' : '⏵';
+    }
+    updateJogwheelUI();
+
+    function angleAt(clientX, clientY) {
+        const rect = jogDisc.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        return Math.atan2(clientY - cy, clientX - cx);
+    }
+
+    const SECONDS_PER_REVOLUTION = 1.5; // scratch sensitivity
+
+    jogDisc.addEventListener('pointerdown', (e) => {
+        if (!focusedPad || !focusedPad.el) return;
+        ensureEngineStarted();
+        scratching = true;
+        jogDisc.classList.add('scratching');
+        jogDisc.setPointerCapture(e.pointerId);
+        lastJogAngle = angleAt(e.clientX, e.clientY);
+        // duck the track's own playback so the scratch texture (below) dominates,
+        // the way a DJ's hand controls ~all of what's heard while touching the record
+        preScratchGain = focusedPad.gainNode.gain.value;
+        focusedPad.gainNode.gain.setTargetAtTime(preScratchGain * 0.12, audioCtx.currentTime, 0.01);
+        e.preventDefault();
+    });
+
+    jogDisc.addEventListener('pointermove', (e) => {
+        if (!scratching || !focusedPad || !focusedPad.el) return;
+        const angle = angleAt(e.clientX, e.clientY);
+        let delta = angle - lastJogAngle;
+        while (delta > Math.PI) delta -= 2 * Math.PI;
+        while (delta < -Math.PI) delta += 2 * Math.PI;
+        lastJogAngle = angle;
+        jogRotation += delta * (180 / Math.PI);
+
+        const dur = focusedPad.el.duration;
+        if (dur && isFinite(dur)) {
+            const deltaSeconds = (delta / (2 * Math.PI)) * SECONDS_PER_REVOLUTION;
+            let t = focusedPad.el.currentTime + deltaSeconds;
+            t = ((t % dur) + dur) % dur;
+            focusedPad.el.currentTime = t;
+        }
+
+        if (Math.abs(delta) > 0.002) {
+            const intensity = Math.abs(delta) * 12;
+            const deckGain = focusedPad.deckId === 'A' ? deckGainA : deckGainB;
+            playScratchBurst(deckGain, intensity, Math.sign(delta));
+        }
+    });
+
+    function endScratch() {
+        if (!scratching) return;
+        scratching = false;
+        jogDisc.classList.remove('scratching');
+        if (focusedPad && focusedPad.el) {
+            focusedPad.el.playbackRate = focusedPad.speed;
+            focusedPad.gainNode.gain.setTargetAtTime(preScratchGain, audioCtx.currentTime, 0.05);
+        }
+    }
+    jogDisc.addEventListener('pointerup', endScratch);
+    jogDisc.addEventListener('pointercancel', endScratch);
+
+    jogPlayBtn.onclick = () => { if (focusedPad && focusedPad.el) togglePad(focusedPad); };
+
+    // ---------- VISUALIZER ----------
+    const canvas = document.getElementById('visualizer');
+    const ctx = canvas.getContext('2d');
+    function resizeCanvas() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    function drawCover(context, video, w, h, zoom = 1) {
+        if (!video.videoWidth) return;
+        const vr = video.videoWidth / video.videoHeight;
+        const cr = w / h;
+        let dw, dh;
+        if (vr > cr) { dh = h; dw = h * vr; }
+        else { dw = w; dh = w / vr; }
+        dw *= zoom; dh *= zoom;
+        const dx = (w - dw) / 2, dy = (h - dh) / 2;
+        context.drawImage(video, dx, dy, dw, dh);
+    }
+
+    const freqData = new Uint8Array(analyser.frequencyBinCount);
+    let lastFrameTime = performance.now();
+    function draw() {
+        requestAnimationFrame(draw);
+        const now = performance.now();
+        const dt = Math.min(now - lastFrameTime, 100);
+        lastFrameTime = now;
+        const w = canvas.width, h = canvas.height;
+
+        ctx.fillStyle = 'rgba(10,10,15,0.35)';
+        ctx.fillRect(0, 0, w, h);
+
+        allPads().forEach(pad => {
+            if (pad.playing && pad.type === 'video' && pad.el.readyState >= 2) {
+                ctx.globalCompositeOperation = 'lighter';
+                ctx.globalAlpha = 0.85 * (pad.gainNode.gain.value || 0);
+                drawCover(ctx, pad.el, w, h);
+            }
+        });
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 1;
+
+        analyser.getByteFrequencyData(freqData);
+        const bufferLength = freqData.length;
+        const barWidth = (w / bufferLength) * 2.5;
+        let x = 0;
+        for (let i = 0; i < bufferLength; i++) {
+            const amp = freqData[i] / 255;
+            const barHeight = amp * h * 0.45;
+            ctx.fillStyle = `rgba(255, 255, 255, ${(0.15 + amp * 0.7).toFixed(2)})`;
+            ctx.fillRect(x, h - barHeight, barWidth, barHeight);
+            x += barWidth + 1;
+            if (x > w) break;
+        }
+
+        // jog wheel: keep spinning while the focused pad plays, unless the user is scratching it
+        if (focusedPad && focusedPad.playing && !scratching) {
+            const msPerRevolution = 1800 / (focusedPad.speed || 1);
+            jogRotation += (dt / msPerRevolution) * 360;
+        }
+        jogDisc.style.transform = `rotate(${jogRotation}deg)`;
+
+        // center wheel: layer every currently-playing video together (not just the
+        // focused pad), each one's opacity following its own volume fader
+        const playingVideoPads = allPads().filter(p => p.playing && p.type === 'video' && p.el.readyState >= 2);
+        if (playingVideoPads.length > 0) {
+            jogCanvas.classList.remove('hidden');
+            jogIcon.classList.add('hidden');
+            jogCtx.globalCompositeOperation = 'source-over';
+            jogCtx.fillStyle = 'rgba(0, 0, 0, 0.4)';
+            jogCtx.fillRect(0, 0, jogCanvas.width, jogCanvas.height);
+            jogCtx.globalCompositeOperation = 'lighter';
+            playingVideoPads.forEach(p => {
+                jogCtx.globalAlpha = 0.85 * (p.gainNode.gain.value || 0);
+                drawCover(jogCtx, p.el, jogCanvas.width, jogCanvas.height);
+            });
+            jogCtx.globalCompositeOperation = 'source-over';
+            jogCtx.globalAlpha = 1;
+        } else {
+            jogCanvas.classList.add('hidden');
+            jogIcon.classList.remove('hidden');
+        }
+        if (focusedPad) jogPlayBtn.textContent = focusedPad.playing ? '⏸' : '⏵';
+    }
+    draw();
+
+    // ---------- RECORDING ----------
+    let mediaRecorder = null;
+    let recordedChunks = [];
+    let recording = false;
+    let recordStart = 0;
+    let timerInterval = null;
+
+    function fmtTime(ms) {
+        const s = Math.floor(ms / 1000);
+        return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+    }
+
+    document.getElementById('record-btn').onclick = () => {
+        ensureEngineStarted();
+        recording ? stopRecording() : startRecording();
+    };
+
+    function startRecording() {
+        recordedChunks = [];
+        const canvasStream = canvas.captureStream(30);
+        const combined = new MediaStream([
+            ...canvasStream.getVideoTracks(),
+            ...streamDest.stream.getAudioTracks(),
+        ]);
+        let mimeType = 'video/webm;codecs=vp9,opus';
+        if (!window.MediaRecorder || !MediaRecorder.isTypeSupported(mimeType)) mimeType = 'video/webm';
+        mediaRecorder = new MediaRecorder(combined, { mimeType });
+        mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) recordedChunks.push(e.data); };
+        mediaRecorder.onstop = () => {
+            const blob = new Blob(recordedChunks, { type: 'video/webm' });
+            const url = URL.createObjectURL(blob);
+            const link = document.getElementById('download-link');
+            link.href = url;
+            link.download = `noise-sculptor-mix-${Date.now()}.webm`;
+            link.classList.remove('hidden');
+        };
+        mediaRecorder.start();
+        recording = true;
+        recordStart = performance.now();
+        const btn = document.getElementById('record-btn');
+        btn.textContent = '■ Stop Recording';
+        btn.classList.add('recording');
+        timerInterval = setInterval(() => {
+            document.getElementById('record-timer').textContent = fmtTime(performance.now() - recordStart);
+        }, 250);
+    }
+
+    function stopRecording() {
+        if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
+        recording = false;
+        clearInterval(timerInterval);
+        const btn = document.getElementById('record-btn');
+        btn.textContent = '● Record Mix';
+        btn.classList.remove('recording');
+    }
+})();
+</script>
+</body>
+</html>
